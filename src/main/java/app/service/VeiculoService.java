@@ -129,12 +129,11 @@ public class VeiculoService {
 
 	// MÉTODO DE VALIDAÇÃO
 	private void validar(String placa) {
-		// Placa obrigatória
+		
 		if (placa == null || placa.isBlank()) {
 			throw new NegocioException("Placa é obrigatória");
 		}
 
-		// Impede entrada duplicada para a mesma placa ativa
 		List<Veiculo> encontrados = veiculoRepository.findByPlaca(placa);
 		if (encontrados != null) {
 			for (Veiculo v : encontrados) {
@@ -144,7 +143,6 @@ public class VeiculoService {
 			}
 		}
 
-		// Verifica capacidade máxima (3 ativos)
 		int ativos = veiculoRepository.findByAtivo(true).size();
 		if (ativos >= CAPACIDADE_MAXIMA) {
 			throw new NegocioException("Capacidade máxima atingida (3 veículos ativos).");
