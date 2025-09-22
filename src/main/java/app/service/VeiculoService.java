@@ -9,6 +9,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import app.entity.Veiculo;
+import app.exceptions.RecursoNaoEncontradoException;
+import app.exceptions.NegocioException;
 import app.repository.VeiculoRepository;
 
 @Service
@@ -19,6 +21,9 @@ public class VeiculoService {
 	@Autowired
 	private VeiculoRepository veiculoRepository;
 
+	@Autowired
+	private List<NotificacaoService> notificacao;
+
 	public List<Veiculo> findAll() {
 		return veiculoRepository.findAll();
 	}
@@ -28,46 +33,30 @@ public class VeiculoService {
 		if (opt.isPresent()) {
 			return opt.get();
 		}
-		throw new RuntimeException("Veículo não encontrado");
+		throw new RecursoNaoEncontradoException("Veículo não encontrado");
 	}
 
 	public List<Veiculo> findAtivos() {
 		return veiculoRepository.findByAtivo(true);
 	}
 
-	public Veiculo findByPlaca(String placa) {
+	public List<Veiculo> findByPlaca(String placa) {
 		placa = normalizarPlaca(placa);
-		Optional<Veiculo> opt = veiculoRepository.findByPlaca(placa);
-		if (opt.isPresent()) {
-			return opt.get();
+		List<Veiculo> lista = veiculoRepository.findByPlaca(placa);
+		if (lista == null || lista.isEmpty()) {
+			throw new RecursoNaoEncontradoException("Placa não encontrada");
 		}
-		throw new RuntimeException("Placa não encontrada");
+		return lista;
 	}
 
-	
 	public Veiculo registrarEntrada(Veiculo veiculo) {
 		String placa = normalizarPlaca(veiculo.getPlaca());
-		if (placa == null || placa.isBlank()) {
-			throw new RuntimeException("Placa é obrigatória");
-		}
 
-		// Impede entrada duplicada para mesma placa ativa
-		Optional<Veiculo> existenteOpt = veiculoRepository.findByPlaca(placa);
-		if (existenteOpt.isPresent()) {
-			Veiculo existente = existenteOpt.get();
-			if (existente.isAtivo()) {
-				throw new RuntimeException("Veículo já está estacionado");
-			}
-		}
-
-		// Verifica capacidade máxima (3 ativos)
-		int ativos = veiculoRepository.findByAtivo(true).size();
-		if (ativos >= CAPACIDADE_MAXIMA) {
-			throw new RuntimeException("Capacidade máxima atingida (3 veículos ativos).");
-		}
-
-		Veiculo novo = new Veiculo();
 		
+		validar(placa);
+
+		// Persistência
+		Veiculo novo = new Veiculo();
 		novo.setPlaca(placa);
 		novo.setModelo(veiculo.getModelo());
 		novo.setCor(veiculo.getCor());
@@ -76,13 +65,28 @@ public class VeiculoService {
 		novo.setValorPago(null);
 		novo.setAtivo(true);
 
-		return veiculoRepository.save(novo);
+		Veiculo salvo = veiculoRepository.save(novo);
+
+		// Notificação
+		if (notificacao != null) {
+			for (NotificacaoService n : notificacao) {
+				try {
+					String msg = "Veiculo placa " + salvo.getPlaca() + " estacionado com sucesso "
+							+ salvo.getDataEntrada();
+					n.mensagem(msg);
+				} catch (Exception e) {
+					System.out.println("Falha ao enviar a mensagem: " + e);
+				}
+			}
+		}
+
+		return salvo;
 	}
 
 	public Veiculo registrarSaida(Long id) {
 		Veiculo v = findById(id);
 		if (!v.isAtivo()) {
-			throw new RuntimeException("Veículo já saiu");
+			throw new NegocioException("Veículo já saiu");
 		}
 
 		LocalDateTime agora = LocalDateTime.now();
@@ -95,27 +99,10 @@ public class VeiculoService {
 		return veiculoRepository.save(v);
 	}
 
-	
 	public void deleteById(Long id) {
 		veiculoRepository.deleteById(id);
 	}
 
-	
-    /*
-	public Veiculo update(Veiculo veiculo) {
-		
-		Veiculo existente = findById(veiculo.getId());
-
-		// Atualiza apenas dados de cadastro (não mexe em entrada/saída/valor/ativo
-		if (veiculo.getPlaca() != null && !veiculo.getPlaca().isBlank()) {
-			existente.setPlaca(normalizarPlaca(veiculo.getPlaca()));
-		}
-		existente.setModelo(veiculo.getModelo());
-		existente.setCor(veiculo.getCor());
-
-		return veiculoRepository.save(existente);
-	}
-	*/
 
 	private static String normalizarPlaca(String placa) {
 		if (placa == null)
@@ -132,7 +119,6 @@ public class VeiculoService {
 		return 5.00 + (0.25 * extras);
 	}
 
-	
 	public int getCapacidadeAtual() {
 		return veiculoRepository.findByAtivo(true).size();
 	}
@@ -140,5 +126,42 @@ public class VeiculoService {
 	public int getCapacidadeMaxima() {
 		return CAPACIDADE_MAXIMA;
 	}
+
+	// MÉTODO DE VALIDAÇÃO
+	private void validar(String placa) {
+		// Placa obrigatória
+		if (placa == null || placa.isBlank()) {
+			throw new NegocioException("Placa é obrigatória");
+		}
+
+		// Impede entrada duplicada para a mesma placa ativa
+		List<Veiculo> encontrados = veiculoRepository.findByPlaca(placa);
+		if (encontrados != null) {
+			for (Veiculo v : encontrados) {
+				if (v != null && v.isAtivo()) {
+					throw new NegocioException("Veículo já está estacionado");
+				}
+			}
+		}
+
+		// Verifica capacidade máxima (3 ativos)
+		int ativos = veiculoRepository.findByAtivo(true).size();
+		if (ativos >= CAPACIDADE_MAXIMA) {
+			throw new NegocioException("Capacidade máxima atingida (3 veículos ativos).");
+		}
+	}
 	
-}
+	
+	/*
+	 * public Veiculo update(Veiculo veiculo) { Veiculo existente =
+	 * findById(veiculo.getId());
+	 * 
+	 * if (veiculo.getPlaca() != null && !veiculo.getPlaca().isBlank()) {
+	 * existente.setPlaca(normalizarPlaca(veiculo.getPlaca())); }
+	 * existente.setModelo(veiculo.getModelo()); existente.setCor(veiculo.getCor());
+	 * 
+	 * return veiculoRepository.save(existente); }
+	 */
+	
+	
+	}
