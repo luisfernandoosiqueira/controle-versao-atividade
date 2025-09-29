@@ -1,37 +1,57 @@
 package app.exceptions;
 
 import java.time.LocalDateTime;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.Map;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
-import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@RestControllerAdvice
+import app.dto.ErrorResponse;
+
+@ControllerAdvice
 public class GlobalExceptionHandler {
 
-	@ExceptionHandler(RecursoNaoEncontradoException.class)
-	public ResponseEntity<Object> handleRecursoNaoEncontradoException(RecursoNaoEncontradoException ex) {
-	    Map<String, Object> body = new LinkedHashMap<>();
-	    body.put("timestamp", LocalDateTime.now());
-	    body.put("status", HttpStatus.NOT_FOUND.value());
-	    body.put("error", "Recurso não encontrado");
-	    body.put("message", ex.getMessage()); // <- era "error"
-	    return new ResponseEntity<>(body, HttpStatus.NOT_FOUND);
-	}
+    @ExceptionHandler(NegocioException.class)
+    public ResponseEntity<ErrorResponse> handleNegocio(NegocioException ex) {
+        return buildResponse(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+    
+    @ExceptionHandler(RecursoNaoEncontradoException.class)
+    public ResponseEntity<ErrorResponse> handleRecursoNaoEncontradoException(RecursoNaoEncontradoException ex) {
+        return buildResponse(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
 
-	@ExceptionHandler(Exception.class)
-	public ResponseEntity<Object> handleGenericException(Exception ex) {
-	    Map<String, Object> body = new LinkedHashMap<>();
-	    body.put("timestamp", LocalDateTime.now());
-	    body.put("status", HttpStatus.INTERNAL_SERVER_ERROR.value());
-	    body.put("error", "Erro interno do servidor");
-	    body.put("message", ex.getMessage()); // <- era "error"
-	    return new ResponseEntity<>(body, HttpStatus.INTERNAL_SERVER_ERROR);
-	}
+    @ExceptionHandler(NullPointerException.class)
+    public ResponseEntity<ErrorResponse> handleNullPointerException(NullPointerException ex) {
+        return buildResponse(HttpStatus.NOT_IMPLEMENTED, ex.getMessage());
+    }
 
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ErrorResponse> handleMethodArgumentNotValidException(MethodArgumentNotValidException ex) {
+        Map<String, String> fieldErrors = new HashMap<>();
+        ex.getBindingResult().getFieldErrors()
+                .forEach(error -> fieldErrors.put(error.getField(), error.getDefaultMessage()));
 
+        ErrorResponse response = new ErrorResponse(
+                LocalDateTime.now(),
+                HttpStatus.BAD_REQUEST.value(),
+                "Erros de validação nos campos",
+                fieldErrors
+        );
 
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
+    }
+
+    private ResponseEntity<ErrorResponse> buildResponse(HttpStatus status, String message) {
+        ErrorResponse error = new ErrorResponse(
+                status.value(),
+                message,
+                LocalDateTime.now()
+        );
+        return new ResponseEntity<>(error, status);
+    }
 }
